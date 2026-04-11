@@ -1,0 +1,26 @@
+# Flask core
+Flask>=3.0,<4
+Flask-Cors>=4.0,<5
+python-dotenv>=1.0
+
+# Persistence & validation
+Flask-SQLAlchemy>=3.1,<4
+marshmallow>=3.20,<4
+marshmallow-sqlalchemy>=1.1,<2
+sqlalchemy>=2.0,<3
+
+# Auth
+Flask-JWT-Extended>=4.6,<5
+
+# OpenAPI / Swagger UI (Marshmallow-native)
+flask-smorest>=0.42,<1
+apispec[marshmallow]>=6.3,<7
+
+# WSGI server (optional production)
+gunicorn>=22.0,<24
+
+# Cache & tests
+redis>=5.0,<6
+fakeredis>=2.20,<3
+pytest>=8.0,<9
+pytest-cov>=5.0,<6

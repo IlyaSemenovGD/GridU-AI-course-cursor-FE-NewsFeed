@@ -15,10 +15,18 @@ export type Comment = {
 
 export type Post = {
   id: string
+  /** Blog title from API */
+  title?: string
   user: User
   content: string
   images: string[]
   likes: number
+  /** When true, like button is hidden (backend has no likes). */
+  hideLikes?: boolean
   comments: Comment[]
   createdAt: string
+  /** Author user id for delete/edit checks */
+  authorId?: string
+  /** Category names from API */
+  categoryLabels?: string[]
 }

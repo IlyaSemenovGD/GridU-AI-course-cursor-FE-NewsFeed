@@ -1,5 +1,9 @@
-import { useState } from 'react'
-import type { Post } from '../../types/feed'
+import { useCallback, useEffect, useState, type FormEvent } from 'react'
+import type { Comment, Post } from '../../types/feed'
+import { createComment, deletePost, fetchComments } from '../../api/blog'
+import { mapApiComment } from '../../api/mappers'
+import { ApiRequestError } from '../../api/client'
+import { useAuth } from '../../hooks/useAuth'
 import { CommentThread } from './CommentThread'
 
 function IconHeart({ filled }: { filled?: boolean }) {
@@ -38,14 +42,45 @@ function IconShare() {
 
 type PostCardProps = {
   post: Post
+  onDeleted?: (id: string) => void
 }
 
-export function PostCard({ post }: PostCardProps) {
+export function PostCard({ post, onDeleted }: PostCardProps) {
+  const { user, token } = useAuth()
   const [likeState, setLikeState] = useState(() => ({
     liked: false,
     count: post.likes,
   }))
   const [showComments, setShowComments] = useState(true)
+  const [thread, setThread] = useState<Comment[]>(() => post.comments)
+  const [commentsLoaded, setCommentsLoaded] = useState(false)
+  const [commentsLoading, setCommentsLoading] = useState(false)
+  const [commentDraft, setCommentDraft] = useState('')
+  const [commentError, setCommentError] = useState<string | null>(null)
+
+  const isAuthor = user && post.authorId && String(user.id) === post.authorId
+
+  useEffect(() => {
+    if (!showComments || commentsLoaded) return
+    let cancelled = false
+    void (async () => {
+      try {
+        setCommentsLoading(true)
+        const rows = await fetchComments(Number(post.id))
+        if (!cancelled) setThread(rows.map(mapApiComment))
+      } catch {
+        if (!cancelled) setThread([])
+      } finally {
+        if (!cancelled) {
+          setCommentsLoading(false)
+          setCommentsLoaded(true)
+        }
+      }
+    })()
+    return () => {
+      cancelled = true
+    }
+  }, [showComments, post.id, commentsLoaded])
 
   function toggleLike() {
     setLikeState((prev) => ({
@@ -62,6 +97,30 @@ export function PostCard({ post }: PostCardProps) {
       : post.images.length === 2
         ? 'grid-cols-2'
         : 'grid-cols-2 sm:grid-cols-3'
+
+  const handleDelete = useCallback(async () => {
+    if (!window.confirm('Delete this post?')) return
+    try {
+      await deletePost(Number(post.id))
+      onDeleted?.(post.id)
+    } catch (e) {
+      window.alert(e instanceof ApiRequestError ? e.message : 'Delete failed')
+    }
+  }, [post.id, onDeleted])
+
+  async function handleAddComment(e: FormEvent) {
+    e.preventDefault()
+    const t = commentDraft.trim()
+    if (!t || !token) return
+    setCommentError(null)
+    try {
+      const c = await createComment(Number(post.id), t)
+      setThread((prev) => [...prev, mapApiComment(c)])
+      setCommentDraft('')
+    } catch (err) {
+      setCommentError(err instanceof ApiRequestError ? err.message : 'Could not post comment')
+    }
+  }
 
   return (
     <article className="overflow-hidden rounded-2xl border border-zinc-200/80 bg-white shadow-sm shadow-zinc-950/5 dark:border-zinc-700/80 dark:bg-zinc-900 dark:shadow-black/20">
@@ -82,6 +141,16 @@ export function PostCard({ post }: PostCardProps) {
               </span>
               <span className="text-sm text-zinc-400 dark:text-zinc-500">· {post.createdAt}</span>
             </div>
+            {post.title && (
+              <h3 className="mt-2 text-lg font-semibold leading-snug text-zinc-900 dark:text-zinc-100">
+                {post.title}
+              </h3>
+            )}
+            {post.categoryLabels && post.categoryLabels.length > 0 && (
+              <p className="mt-1 text-xs text-zinc-500 dark:text-zinc-400">
+                {post.categoryLabels.join(' · ')}
+              </p>
+            )}
             <p className="mt-2 whitespace-pre-wrap text-[15px] leading-relaxed text-zinc-800 dark:text-zinc-200">
               {post.content}
             </p>
@@ -102,20 +171,22 @@ export function PostCard({ post }: PostCardProps) {
         )}
 
         <div className="mt-4 flex flex-wrap items-center gap-1 border-t border-zinc-100 pt-3 dark:border-zinc-800">
-          <button
-            type="button"
-            onClick={toggleLike}
-            aria-label={`Like, ${likeCount} likes`}
-            className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-sm font-medium transition ${
-              liked
-                ? 'text-rose-600 dark:text-rose-400'
-                : 'text-zinc-600 hover:bg-rose-50 hover:text-rose-600 dark:text-zinc-400 dark:hover:bg-rose-950/40 dark:hover:text-rose-400'
-            }`}
-            aria-pressed={liked}
-          >
-            <IconHeart filled={liked} />
-            <span>{likeCount}</span>
-          </button>
+          {!post.hideLikes && (
+            <button
+              type="button"
+              onClick={toggleLike}
+              aria-label={`Like, ${likeCount} likes`}
+              className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-sm font-medium transition ${
+                liked
+                  ? 'text-rose-600 dark:text-rose-400'
+                  : 'text-zinc-600 hover:bg-rose-50 hover:text-rose-600 dark:text-zinc-400 dark:hover:bg-rose-950/40 dark:hover:text-rose-400'
+              }`}
+              aria-pressed={liked}
+            >
+              <IconHeart filled={liked} />
+              <span>{likeCount}</span>
+            </button>
+          )}
           <button
             type="button"
             onClick={() => setShowComments((v) => !v)}
@@ -126,7 +197,7 @@ export function PostCard({ post }: PostCardProps) {
             className="inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-sm font-medium text-zinc-600 transition hover:bg-zinc-100 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-100"
           >
             <IconBubble />
-            <span>{post.comments.length}</span>
+            <span>{thread.length}</span>
           </button>
           <button
             type="button"
@@ -136,9 +207,50 @@ export function PostCard({ post }: PostCardProps) {
             <IconShare />
             <span>Share</span>
           </button>
+          {isAuthor && (
+            <button
+              type="button"
+              onClick={handleDelete}
+              className="ml-auto rounded-full px-3 py-1.5 text-sm font-medium text-red-600 hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-950/40"
+            >
+              Delete
+            </button>
+          )}
         </div>
 
-        {showComments && <CommentThread comments={post.comments} />}
+        {showComments && (
+          <div className="space-y-3">
+            {commentsLoading && (
+              <p className="text-sm text-zinc-500 dark:text-zinc-400">Loading comments…</p>
+            )}
+            <CommentThread comments={thread} />
+            {token && (
+              <form onSubmit={handleAddComment} className="border-t border-zinc-100 pt-3 dark:border-zinc-800">
+                <label className="sr-only" htmlFor={`comment-${post.id}`}>
+                  Add a comment
+                </label>
+                <textarea
+                  id={`comment-${post.id}`}
+                  value={commentDraft}
+                  onChange={(e) => setCommentDraft(e.target.value)}
+                  placeholder="Write a comment…"
+                  rows={2}
+                  className="w-full resize-none rounded-xl border border-zinc-200 bg-zinc-50/80 px-3 py-2 text-sm text-zinc-900 placeholder:text-zinc-400 dark:border-zinc-600 dark:bg-zinc-800/80 dark:text-zinc-100"
+                />
+                {commentError && (
+                  <p className="mt-1 text-xs text-red-600 dark:text-red-400">{commentError}</p>
+                )}
+                <button
+                  type="submit"
+                  disabled={!commentDraft.trim()}
+                  className="mt-2 rounded-full bg-zinc-800 px-4 py-1.5 text-xs font-medium text-white hover:bg-zinc-700 disabled:opacity-40 dark:bg-zinc-200 dark:text-zinc-900 dark:hover:bg-white"
+                >
+                  Comment
+                </button>
+              </form>
+            )}
+          </div>
+        )}
       </div>
     </article>
   )
